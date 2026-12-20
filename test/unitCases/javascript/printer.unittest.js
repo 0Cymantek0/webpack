@@ -2007,8 +2007,10 @@ describe("JavaScript minifier printing a SyntaxTree", () => {
 			"function run(){sink(one(),two()),sink({x:three(),y:4})}"
 		);
 		const segments = decodeLine(spread.map.mappings);
-		expect(segments.get(20)).toEqual([2, 6]);
-		expect(segments.get(39)).toEqual([4, 8]);
+		expect(segments.get(20)).toEqual([1, 10]);
+		expect(segments.get(26)).toEqual([1, 17]);
+		expect(segments.get(39)).toEqual([3, 11]);
+		expect(segments.get(41)).toEqual([3, 14]);
 	});
 
 	it.each([
@@ -2111,6 +2113,110 @@ describe("JavaScript minifier printing a SyntaxTree", () => {
 		const segments = decodeLine(joined.map.mappings);
 		expect(segments.get(joined.code.indexOf("function"))).toEqual([7, 16]);
 		expect(segments.get(joined.code.indexOf("class"))).toEqual([8, 19]);
+	});
+
+	it.each([
+		{
+			name: "minify-map-moves-a-function-to-its-one-read",
+			literals: ["MOVED_TOKEN"],
+			texts: [{ printed: "let sum", written: "let sum", at: 0 }]
+		},
+		{
+			name: "minify-map-moves-a-declaration-to-its-one-read",
+			texts: [
+				{ printed: "try{", written: "try {", at: 0 },
+				{ printed: '"DEFUN_TOKEN"', written: "return value", at: 7 }
+			]
+		},
+		{
+			name: "minify-map-moves-a-declaration-printing-as-a-bare-test",
+			texts: [
+				{ printed: "value.name&&", written: "!!item.name", at: 2 },
+				{ printed: "value.a||value.b", written: "!!(item.a", at: 3 },
+				{ printed: "value.flags&4&&", written: "!!(item.flags", at: 3 }
+			]
+		},
+		{
+			name: "minify-map-collapses-a-value-into-its-one-read",
+			literals: ["COLLAPSED_TOKEN"]
+		},
+		{
+			name: "minify-map-collapses-a-sequence-a-return-prints-bare",
+			literals: ["STEP_TOKEN", "KEPT_TOKEN"]
+		},
+		{
+			name: "minify-map-collapses-a-value-printing-as-a-folded-sequence",
+			literals: ["STEP_TOKEN", "KEPT_TOKEN"]
+		},
+		{
+			name: "minify-map-collapses-a-sequence-read-as-a-value",
+			texts: [{ printed: "store.token", written: "skip, store.token", at: 6 }]
+		},
+		{
+			name: "minify-map-prints-a-default-parameter-from-its-var",
+			literals: ["DEFAULT_TOKEN"],
+			ecma: 2020
+		},
+		{
+			name: "minify-map-declares-a-parameter-before-its-declarator",
+			literals: ["ARG_TOKEN"]
+		},
+		{
+			name: "minify-map-collapses-a-call-printing-its-statements-first",
+			literals: ["STEP_TOKEN", "KEPT_TOKEN"],
+			texts: [{ printed: "console.log(", written: "console.log(", at: 0 }]
+		},
+		{
+			name: "minify-map-collapses-a-reference-a-call-would-bind",
+			literals: ["CALL_TOKEN"],
+			texts: [{ printed: "item.foo", written: "item.foo", at: 0 }]
+		},
+		{
+			name: "minify-map-collapses-a-sequence-an-element-parenthesizes",
+			literals: ["STEP_TOKEN", "KEPT_TOKEN"],
+			texts: [{ printed: "(track(", written: "(track(", at: 1 }]
+		},
+		{
+			name: "minify-map-collapses-a-sequence-a-call-reads-as-its-callee",
+			literals: ["CALL_TOKEN"],
+			texts: [{ printed: "item.foo", written: "item.foo", at: 0 }]
+		},
+		{
+			name: "minify-map-collapses-a-sequence-an-operator-parenthesizes",
+			literals: ["KEPT_TOKEN"],
+			texts: [{ printed: "typeof helper", written: "typeof helper", at: 0 }]
+		}
+	])("should map what the minifier inlines in $name", (row) => {
+		const { name, literals, texts, ecma } = row;
+		const source = fixture("javascript", name);
+		const options = {
+			compress: {},
+			mangle: false,
+			...(ecma === undefined ? {} : { ecma })
+		};
+		const plain = minifyOnePass(source, options);
+		const mapped = /** @type {{ code: string, map: { mappings: string } }} */ (
+			minifyOnePass(source, { ...options, source: "input.js", content: source })
+		);
+		expect(mapped.code).toBe(plain.code);
+		const segments = decodeLine(mapped.map.mappings);
+		const positionOf = /** @type {(index: number) => number[]} */ (
+			(index) => {
+				const lineStart = source.lastIndexOf("\n", index) + 1;
+				return [
+					source.slice(0, lineStart).split("\n").length - 1,
+					index - lineStart
+				];
+			}
+		);
+		for (const literal of literals || [])
+			expect(segments.get(mapped.code.indexOf(literal) - 1)).toEqual(
+				positionOf(source.indexOf(literal) - 1)
+			);
+		for (const { printed, written, at } of texts || [])
+			expect(segments.get(mapped.code.indexOf(printed))).toEqual(
+				positionOf(source.indexOf(written) + at)
+			);
 	});
 
 	it("should refuse an option it does not know, and a module statement off the top level", () => {
