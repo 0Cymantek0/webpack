@@ -21,6 +21,7 @@ require("../helpers/warmup-webpack");
  * @property {boolean=} strictWatchDependencies require identical dependency sets for history-independent fixtures
  * @property {((error: Error, compiler: Compiler | MultiCompiler) => void | Promise<void>)=} watchError check a watch or comparison error and request recovery on the same compiler
  * @property {string=} skipFreshAssetContent reason asset contents depend on build history
+ * @property {((compilers: Compiler[]) => void)=} afterStepWritten runs right after a step's files are written, before any watcher reports them
  * @property {string=} skipFreshWarnings reason warnings depend on build history
  * @property {string=} skipFreshCompilation reason an independent compilation cannot reproduce this case
  */
@@ -1159,6 +1160,9 @@ const describeCases = (config) => {
 																		stepChanges = new Set(unseenChanges);
 																		if (unseenChanges.size > 0) {
 																			retouchUnseenChanges(children, RETOUCH_LIMIT);
+																		}
+																		if (testConfig.afterStepWritten) {
+																			testConfig.afterStepWritten(children);
 																		}
 																	}
 																	if (suspended.length > 0) {
